@@ -66,6 +66,11 @@ const SPEED_BOOST_DURATION = 5;   // duración del boost de velocidad (s)
 const TRIPLE_SHOT_DURATION = 5;   // duración del triple disparo (s)
 const TRIPLE_SHOT_OFFSET   = 12;  // separación lateral de las balas laterales (px)
 
+// Escudo: absorbe impactos con asteroides/estrellas fugaces
+const SHIELD_DURATION = 8;        // duración del escudo (s)
+const SHIELD_COST = 1;            // segundos de escudo que cuesta cada absorción
+const SHIELD_COLOR = '#b48cff';   // violeta, para distinguirlo del boost cian
+
 // Estrella fugaz: asteroide especial más rápido, efímero y más valioso
 const SHOOTING_STAR = {
   SPEED: 160,        // px/s (más rápido que un asteroide grande ~32)
@@ -262,12 +267,13 @@ class Particle {
   }
 }
 
-// ── Power-ups ─────────────────────────────────────────────────────────────────
+// ── Power-ups (Velocidad / Triple disparo / Escudo) ───────────────────────────
 class PowerUp {
-  constructor(x, y, type = 'speed') {
+  constructor(x, y, type = null) {
     this.x = x;
     this.y = y;
-    this.type = type;   // 'speed' | 'triple'
+    // Tipo al azar: 1/3 de probabilidad para cada power-up
+    this.type = type || ['speed', 'triple', 'shield'][randInt(0, 2)];
     const angle = rand(0, Math.PI * 2);
     const speed = rand(15, 40);
     this.vx = Math.cos(angle) * speed;
@@ -290,7 +296,9 @@ class PowerUp {
     ctx.save();
     ctx.translate(this.x, this.y);
 
-    const color = this.type === 'triple' ? '#ff4ff0' : '#4ff0ff';
+    const color = this.type === 'triple' ? '#ff4ff0'
+                : this.type === 'shield' ? SHIELD_COLOR
+                : '#4ff0ff';
 
     // Círculo
     ctx.strokeStyle = color;
@@ -307,8 +315,19 @@ class PowerUp {
         ctx.arc(i * 6, 0, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
+    } else if (this.type === 'shield') {
+      // Icono de escudo (rombo puntiagudo abajo)
+      ctx.beginPath();
+      ctx.moveTo( 0, -9);
+      ctx.lineTo( 7, -4);
+      ctx.lineTo( 7,  2);
+      ctx.lineTo( 0,  9);
+      ctx.lineTo(-7,  2);
+      ctx.lineTo(-7, -4);
+      ctx.closePath();
+      ctx.fill();
     } else {
-      // Rayo
+      // Rayo (velocidad)
       ctx.beginPath();
       ctx.moveTo( 3, -9);
       ctx.lineTo(-4,  1);
@@ -425,6 +444,7 @@ let ship, bullets, asteroids, particles, powerUps, shootingStars, scorePopups;
 let score, lives, level;
 let speedTimer;   // segundos restantes del boost de velocidad
 let tripleTimer;  // segundos restantes del triple disparo
+let shieldTimer;  // segundos restantes del escudo
 let starSpawnTimer;  // cuenta atrás para la próxima estrella fugaz
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
@@ -454,6 +474,7 @@ function initGame() {
   level  = 1;
   speedTimer = 0;
   tripleTimer = 0;
+  shieldTimer = 0;
   starSpawnTimer = rand(SHOOTING_STAR.SPAWN_MIN, SHOOTING_STAR.SPAWN_MAX);
   state  = 'playing';
   spawnAsteroids(4);
@@ -468,6 +489,7 @@ function nextLevel() {
   scorePopups = [];
   speedTimer = 0;
   tripleTimer = 0;
+  shieldTimer = 0;
   starSpawnTimer = rand(SHOOTING_STAR.SPAWN_MIN, SHOOTING_STAR.SPAWN_MAX);
   ship.reset();
   spawnAsteroids(3 + level);
@@ -529,6 +551,7 @@ function update(dt) {
 
   if (speedTimer  > 0) speedTimer  = Math.max(0, speedTimer  - dt);
   if (tripleTimer > 0) tripleTimer = Math.max(0, tripleTimer - dt);
+  if (shieldTimer > 0) shieldTimer = Math.max(0, shieldTimer - dt);
 
   // Aparición aleatoria de estrellas fugaces
   starSpawnTimer -= dt;
@@ -555,9 +578,9 @@ function update(dt) {
         explode(a.x, a.y, a.size * 5);
         newAsteroids.push(...a.split());
         // Drop de power-up (solo asteroides grandes/medianos)
-        // 15% total: tipo al azar (velocidad o triple disparo)
+        // 15% total: tipo al azar (velocidad, triple disparo o escudo — 1/3 c/u)
         if (a.size >= 2 && Math.random() < 0.15)
-          powerUps.push(new PowerUp(a.x, a.y, Math.random() < 0.5 ? 'triple' : 'speed'));
+          powerUps.push(new PowerUp(a.x, a.y));
       }
     }
   }
@@ -583,8 +606,15 @@ function update(dt) {
   if (ship.invincible <= 0) {
     for (const a of asteroids) {
       if (dist(ship, a) < ship.radius + a.radius * 0.82) {
-        killShip();
-        break;
+        if (shieldTimer > 0) {
+          // El escudo absorbe el impacto: anula el asteroide sin dividirlo
+          a.dead = true;
+          shieldTimer = Math.max(0, shieldTimer - SHIELD_COST);
+          explode(a.x, a.y, a.size * 4);
+        } else {
+          killShip();
+          break;
+        }
       }
     }
   }
@@ -593,8 +623,14 @@ function update(dt) {
   if (ship.invincible <= 0) {
     for (const s of shootingStars) {
       if (!s.dead && dist(ship, s) < ship.radius + s.radius * 0.82) {
-        killShip();
-        break;
+        if (shieldTimer > 0) {
+          s.dead = true;
+          shieldTimer = Math.max(0, shieldTimer - SHIELD_COST);
+          explode(s.x, s.y, 10);
+        } else {
+          killShip();
+          break;
+        }
       }
     }
   }
@@ -604,11 +640,14 @@ function update(dt) {
     if (!p.dead && dist(ship, p) < ship.radius + p.radius) {
       p.dead = true;
       if (p.type === 'triple') tripleTimer = TRIPLE_SHOT_DURATION;
+      else if (p.type === 'shield') shieldTimer = SHIELD_DURATION;
       else speedTimer = SPEED_BOOST_DURATION;
       explode(p.x, p.y, 6);
     }
   }
   powerUps = powerUps.filter(p => !p.dead);
+  asteroids = asteroids.filter(a => !a.dead);        // limpia los absorbidos por el escudo
+  shootingStars = shootingStars.filter(s => !s.dead);
 
   // Nivel completado
   if (asteroids.length === 0) nextLevel();
@@ -668,6 +707,8 @@ function drawHUD() {
     drawBoostIndicator('×2', speedTimer, SPEED_BOOST_DURATION, 48, '#4ff0ff');
   if (tripleTimer > 0)
     drawBoostIndicator('×3', tripleTimer, TRIPLE_SHOT_DURATION, 78, '#ff4ff0');
+  if (shieldTimer > 0)
+    drawBoostIndicator('ESCUDO', shieldTimer, SHIELD_DURATION, 108, SHIELD_COLOR);
 }
 
 function drawOverlay(title, sub) {
@@ -690,6 +731,21 @@ function draw() {
   asteroids.forEach(a => a.draw());
   bullets.forEach(b => b.draw());
   ship.draw();
+
+  // Escudo activo (se dibuja aunque la nave parpadee por invencibilidad)
+  if (shieldTimer > 0 && !ship.dead && state === 'playing') {
+    // Parpadeo cuando está por expirar
+    if (shieldTimer >= 2 || Math.floor(shieldTimer * 6) % 2 === 0) {
+      const alpha = shieldTimer < 2 ? 0.45 : 0.8;
+      ctx.strokeStyle = SHIELD_COLOR;
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ship.x, ship.y, ship.radius + 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
 
   // Puntuación flotante (encima de todo lo demás)
   scorePopups.forEach(p => p.draw());
