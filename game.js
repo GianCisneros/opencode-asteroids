@@ -63,6 +63,8 @@ const SPEEDS = [0, 85, 55, 32];   // velocidad base por tamaño
 const POINTS = [0, 100, 50, 20];  // puntos por tamaño
 
 const SPEED_BOOST_DURATION = 5;   // duración del boost de velocidad (s)
+const TRIPLE_SHOT_DURATION = 5;   // duración del triple disparo (s)
+const TRIPLE_SHOT_OFFSET   = 12;  // separación lateral de las balas laterales (px)
 
 // Estrella fugaz: asteroide especial más rápido, efímero y más valioso
 const SHOOTING_STAR = {
@@ -177,6 +179,17 @@ class Ship {
     const NOSE = 21;
     const ox = this.x + Math.cos(this.angle) * NOSE;
     const oy = this.y + Math.sin(this.angle) * NOSE;
+
+    // Triple disparo: 3 balas paralelas en línea recta (misma dirección)
+    if (tripleTimer > 0) {
+      const px = Math.cos(this.angle + Math.PI / 2);
+      const py = Math.sin(this.angle + Math.PI / 2);
+      return [
+        new Bullet(ox + px * TRIPLE_SHOT_OFFSET, oy + py * TRIPLE_SHOT_OFFSET, this.angle),
+        new Bullet(ox, oy, this.angle),
+        new Bullet(ox - px * TRIPLE_SHOT_OFFSET, oy - py * TRIPLE_SHOT_OFFSET, this.angle),
+      ];
+    }
     return [new Bullet(ox, oy, this.angle)];
   }
 
@@ -249,11 +262,12 @@ class Particle {
   }
 }
 
-// ── Power-up (Velocidad) ──────────────────────────────────────────────────────
+// ── Power-ups ─────────────────────────────────────────────────────────────────
 class PowerUp {
-  constructor(x, y) {
+  constructor(x, y, type = 'speed') {
     this.x = x;
     this.y = y;
+    this.type = type;   // 'speed' | 'triple'
     const angle = rand(0, Math.PI * 2);
     const speed = rand(15, 40);
     this.vx = Math.cos(angle) * speed;
@@ -276,24 +290,35 @@ class PowerUp {
     ctx.save();
     ctx.translate(this.x, this.y);
 
+    const color = this.type === 'triple' ? '#ff4ff0' : '#4ff0ff';
+
     // Círculo
-    ctx.strokeStyle = '#4ff0ff';
+    ctx.strokeStyle = color;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Rayo
-    ctx.fillStyle = '#4ff0ff';
-    ctx.beginPath();
-    ctx.moveTo( 3, -9);
-    ctx.lineTo(-4,  1);
-    ctx.lineTo( 0,  1);
-    ctx.lineTo(-3,  9);
-    ctx.lineTo( 5, -2);
-    ctx.lineTo( 1, -2);
-    ctx.closePath();
-    ctx.fill();
+    ctx.fillStyle = color;
+    if (this.type === 'triple') {
+      // Tres balitas en línea horizontal (triple disparo)
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.arc(i * 6, 0, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Rayo
+      ctx.beginPath();
+      ctx.moveTo( 3, -9);
+      ctx.lineTo(-4,  1);
+      ctx.lineTo( 0,  1);
+      ctx.lineTo(-3,  9);
+      ctx.lineTo( 5, -2);
+      ctx.lineTo( 1, -2);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     ctx.restore();
   }
@@ -399,6 +424,7 @@ class ScorePopup {
 let ship, bullets, asteroids, particles, powerUps, shootingStars, scorePopups;
 let score, lives, level;
 let speedTimer;   // segundos restantes del boost de velocidad
+let tripleTimer;  // segundos restantes del triple disparo
 let starSpawnTimer;  // cuenta atrás para la próxima estrella fugaz
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
@@ -427,6 +453,7 @@ function initGame() {
   lives  = 3;
   level  = 1;
   speedTimer = 0;
+  tripleTimer = 0;
   starSpawnTimer = rand(SHOOTING_STAR.SPAWN_MIN, SHOOTING_STAR.SPAWN_MAX);
   state  = 'playing';
   spawnAsteroids(4);
@@ -440,6 +467,7 @@ function nextLevel() {
   shootingStars = [];
   scorePopups = [];
   speedTimer = 0;
+  tripleTimer = 0;
   starSpawnTimer = rand(SHOOTING_STAR.SPAWN_MIN, SHOOTING_STAR.SPAWN_MAX);
   ship.reset();
   spawnAsteroids(3 + level);
@@ -499,7 +527,8 @@ function update(dt) {
   shootingStars.forEach(s => s.update(dt));
   scorePopups.forEach(p => p.update(dt));
 
-  if (speedTimer > 0) speedTimer = Math.max(0, speedTimer - dt);
+  if (speedTimer  > 0) speedTimer  = Math.max(0, speedTimer  - dt);
+  if (tripleTimer > 0) tripleTimer = Math.max(0, tripleTimer - dt);
 
   // Aparición aleatoria de estrellas fugaces
   starSpawnTimer -= dt;
@@ -525,9 +554,10 @@ function update(dt) {
         scorePopups.push(new ScorePopup(a.x, a.y, POINTS[a.size]));
         explode(a.x, a.y, a.size * 5);
         newAsteroids.push(...a.split());
-        // Drop del power-up velocidad (solo asteroides grandes/medianos)
+        // Drop de power-up (solo asteroides grandes/medianos)
+        // 15% total: tipo al azar (velocidad o triple disparo)
         if (a.size >= 2 && Math.random() < 0.15)
-          powerUps.push(new PowerUp(a.x, a.y));
+          powerUps.push(new PowerUp(a.x, a.y, Math.random() < 0.5 ? 'triple' : 'speed'));
       }
     }
   }
@@ -573,7 +603,8 @@ function update(dt) {
   for (const p of powerUps) {
     if (!p.dead && dist(ship, p) < ship.radius + p.radius) {
       p.dead = true;
-      speedTimer = SPEED_BOOST_DURATION;
+      if (p.type === 'triple') tripleTimer = TRIPLE_SHOT_DURATION;
+      else speedTimer = SPEED_BOOST_DURATION;
       explode(p.x, p.y, 6);
     }
   }
@@ -601,6 +632,24 @@ function drawLifeIcon(x, y) {
   ctx.restore();
 }
 
+// Indicador de un power-up activo (barra proporcional al tiempo restante)
+function drawBoostIndicator(label, timer, duration, yText, color) {
+  ctx.textAlign = 'left';
+  ctx.fillStyle = color;
+  ctx.fillText(`${label} ${timer.toFixed(1)}s`, 14, yText);
+
+  const BAR_W = 100;
+  const BAR_H = 6;
+  const yBar = yText + 8;
+  ctx.globalAlpha = 0.45;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(14.5, yBar + 0.5, BAR_W, BAR_H);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = color;
+  ctx.fillRect(14, yBar, BAR_W * (timer / duration), BAR_H);
+}
+
 function drawHUD() {
   ctx.fillStyle = '#fff';
   ctx.font = '15px monospace';
@@ -614,22 +663,11 @@ function drawHUD() {
   for (let i = 0; i < lives; i++)
     drawLifeIcon(W - 16 - i * 22, 18);
 
-  // Indicador de boost de velocidad
-  if (speedTimer > 0) {
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#4ff0ff';
-    ctx.fillText(`×2 ${speedTimer.toFixed(1)}s`, 14, 48);
-
-    // Barra proporcional al tiempo restante
-    const BAR_W = 100;
-    const BAR_H = 6;
-    const ratio = speedTimer / SPEED_BOOST_DURATION;
-    ctx.strokeStyle = 'rgba(79, 240, 255, 0.45)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(14.5, 56.5, BAR_W, BAR_H);
-    ctx.fillStyle = '#4ff0ff';
-    ctx.fillRect(14, 56, BAR_W * ratio, BAR_H);
-  }
+  // Indicadores de power-ups activos
+  if (speedTimer > 0)
+    drawBoostIndicator('×2', speedTimer, SPEED_BOOST_DURATION, 48, '#4ff0ff');
+  if (tripleTimer > 0)
+    drawBoostIndicator('×3', tripleTimer, TRIPLE_SHOT_DURATION, 78, '#ff4ff0');
 }
 
 function drawOverlay(title, sub) {
