@@ -29,6 +29,21 @@ Luego visita `http://localhost:3000`.
 | `←` `→`   | Rotar nave |
 | `↑`       | Propulsar  |
 | `Espacio` | Disparar   |
+| `C`       | Cambiar skin de la nave |
+
+## Skins
+
+El juego incluye 5 skins para la nave, que cambian su silueta, el color del trazo y la llama del propulsor:
+
+| Skin        | Color      |
+| ----------- | ---------- |
+| CLÁSICA     | Blanco     |
+| DELTA       | Cian       |
+| DOBLE COLA  | Dorado     |
+| LANCETA     | Verde      |
+| BUCLE       | Rosa       |
+
+Pulsa `C` para ciclar entre ellas (funciona durante el juego y en la pantalla de game over). La selección se guarda en `localStorage` y se recarga automáticamente al abrir el juego de nuevo. El nombre y color de la skin activa se muestra abajo a la izquierda, y los íconos de vidas usan su color.
 
 ## Puntuación
 
