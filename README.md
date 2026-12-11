@@ -43,4 +43,6 @@ Luego visita `http://localhost:3000`.
 - 3 vidas con invencibilidad temporal al reaparecer (parpadeo)
 - Asteroides se parten en fragmentos más pequeños al ser destruidos
 - Partículas de explosión al destruir asteroides
-- Power-up **Velocidad** (rayo cian): los asteroides grandes y medianos tienen 15% de probabilidad de soltarlo — duplica la propulsión durante 5 segundos
+- Power-up **Velocidad** (rayo cian): duplica la propulsión durante 5 segundos
+- Power-up **Triple Shot** (tres puntos magenta): la nave dispara 3 balas paralelas en línea recta durante 5 segundos
+- Los asteroides grandes y medianos tienen 15% de probabilidad de soltar un power-up (velocidad o triple shot, al azar)
